@@ -17,6 +17,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/TwiN/gocache/v2"
@@ -39,6 +40,12 @@ var (
 	// injectedHTTPClient is used for testing purposes
 	injectedHTTPClient *http.Client
 
+	// Keep the shared client's cached state separate from the configuration
+	// defaults returned to individual callers.
+	defaultHTTPClient = sync.OnceValue(func() *http.Client {
+		return GetDefaultConfig().getHTTPClient()
+	})
+
 	whoisClient              = whois.NewClient().WithReferralCache(true)
 	whoisExpirationDateCache = gocache.NewCache().WithMaxSize(10000).WithDefaultTTL(24 * time.Hour)
 	rdapClient               = rdap.NewClient(nil)
@@ -50,7 +57,7 @@ func GetHTTPClient(config *Config) *http.Client {
 		return injectedHTTPClient
 	}
 	if config == nil {
-		return defaultConfig.getHTTPClient()
+		return defaultHTTPClient()
 	}
 	return config.getHTTPClient()
 }

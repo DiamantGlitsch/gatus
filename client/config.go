@@ -30,6 +30,7 @@ var (
 	ErrInvalidClientIAPConfig    = errors.New("invalid Identity-Aware-Proxy configuration: must define all fields for Google Identity-Aware-Proxy programmatic authentication (audience)")
 	ErrInvalidClientTLSConfig    = errors.New("invalid TLS configuration: certificate-file and private-key-file must be specified")
 
+	// defaultConfig is a template only; never initialize its cached HTTP client.
 	defaultConfig = Config{
 		Insecure:       false,
 		IgnoreRedirect: false,
