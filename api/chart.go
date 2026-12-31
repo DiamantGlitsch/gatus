@@ -97,7 +97,7 @@ func ResponseTimeChart(c *fiber.Ctx) error {
 		Width:      1280,
 		Height:     300,
 		XAxis: chart.XAxis{
-			ValueFormatter: chartTimestampFormatter,
+			ValueFormatter: chartTimeFormatterInZone(chartTimestampFormatter, c.Query("tz")),
 			GridMajorStyle: gridStyle,
 			GridMinorStyle: gridStyle,
 			Style:          axisStyle,
@@ -125,6 +125,23 @@ func ResponseTimeChart(c *fiber.Ctx) error {
 		return c.Status(500).SendString(err.Error())
 	}
 	return nil
+}
+
+func chartTimeFormatterInZone(format chart.ValueFormatter, timezone string) chart.ValueFormatter {
+	if timezone == "" {
+		return format
+	}
+	location, err := time.LoadLocation(timezone)
+	if err != nil {
+		return format
+	}
+	return func(value interface{}) string {
+		// go-chart supplies time-series ticks as Unix nanoseconds encoded as float64.
+		if tick, ok := value.(float64); ok {
+			value = chart.TimeFromFloat64(tick).In(location)
+		}
+		return format(value)
+	}
 }
 
 func ResponseTimeHistory(c *fiber.Ctx) error {

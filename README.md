@@ -3739,6 +3739,10 @@ Where:
 - `{duration}` is `30d`, `7d`, or `24h`
 - `{key}` has the pattern `<GROUP_NAME>_<ENDPOINT_NAME>` in which both variables have ` `, `/`, `_`, `,`, `.`, `#`, `+` and `&` replaced by `-`.
 
+To show the chart's time axis in a specific IANA time zone, append `?tz=Europe/Berlin` to the URL.
+If the zone is omitted or unknown, the chart uses the server's local time zone (UTC in the default container).
+This parameter applies only to embedded SVG charts; the interactive dashboard already uses the viewer's time zone.
+
 ##### How to change the color thresholds of the response time badge
 To change the response time badges' threshold, a corresponding configuration can be added to an endpoint.
 The values in the array correspond to the levels [Awesome, Great, Good, Passable, Bad]
