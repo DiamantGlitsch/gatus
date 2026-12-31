@@ -3774,6 +3774,12 @@ Specific endpoints can also be queried by using the following pattern:
 ```
 Example: https://status.twin.sh/api/v1/endpoints/core_blog-home/statuses
 
+Suite statuses are available at `/api/v1/suites/statuses`. Use `?view=summary` for the
+dashboard representation: each run includes its timestamp, success, duration,
+suite-level errors, and each step's name, success, and duration. Omit `view`
+to include full endpoint results and conditions. Both views support `page`
+and `pageSize` (history per suite).
+
 Gzip compression will be used if the `Accept-Encoding` HTTP header contains `gzip`.
 
 The API will return a JSON payload with the `Content-Type` response header set to `application/json`.

@@ -15,6 +15,7 @@ func SuiteStatuses(cfg *config.Config) fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		page, pageSize := extractPageAndPageSizeFromRequest(c, 100)
 		params := paging.NewSuiteStatusParams().WithPagination(page, pageSize)
+		summary := c.Query("view") == "summary"
 		suiteStatuses, err := store.Get().GetAllSuiteStatuses(params)
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
@@ -28,6 +29,9 @@ func SuiteStatuses(cfg *config.Config) fiber.Handler {
 					suiteStatuses = append(suiteStatuses, suite.NewStatus(s))
 				}
 			}
+		}
+		if summary {
+			return c.Status(fiber.StatusOK).JSON(summarizeSuites(suiteStatuses))
 		}
 		return c.Status(fiber.StatusOK).JSON(suiteStatuses)
 	}
