@@ -305,6 +305,10 @@ func parseAndValidateConfigBytes(yamlBytes []byte) (config *Config, err error) {
 			logr.Warn("WARNING: Please use the GATUS_LOG_LEVEL environment variable instead")
 		}
 		// XXX: End of v6.0.0 removals
+		// Alerting defaults and tunneling can access monitor entries before their validation.
+		if err := validateMonitorEntries(config); err != nil {
+			return nil, err
+		}
 		ValidateAlertingConfig(config.Alerting, config.Endpoints, config.ExternalEndpoints, config.Suites)
 		if err := ValidateSecurityConfig(config); err != nil {
 			return nil, err
@@ -347,6 +351,31 @@ func parseAndValidateConfigBytes(yamlBytes []byte) (config *Config, err error) {
 		config.UI.MaximumNumberOfResults = config.Storage.MaximumNumberOfResults
 	}
 	return
+}
+
+// validateMonitorEntries rejects null YAML sequence entries before other validators dereference them.
+func validateMonitorEntries(config *Config) error {
+	for i, ep := range config.Endpoints {
+		if ep == nil {
+			return fmt.Errorf("endpoints[%d] must not be null", i)
+		}
+	}
+	for i, ee := range config.ExternalEndpoints {
+		if ee == nil {
+			return fmt.Errorf("external-endpoints[%d] must not be null", i)
+		}
+	}
+	for i, s := range config.Suites {
+		if s == nil {
+			return fmt.Errorf("suites[%d] must not be null", i)
+		}
+		for j, ep := range s.Endpoints {
+			if ep == nil {
+				return fmt.Errorf("suites[%d].endpoints[%d] must not be null", i, j)
+			}
+		}
+	}
+	return nil
 }
 
 func ValidateConnectivityConfig(config *Config) error {

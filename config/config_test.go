@@ -773,6 +773,39 @@ endpoints:
 	}
 }
 
+func TestParseAndValidateConfigBytesRejectsNullMonitorEntries(t *testing.T) {
+	const validEndpoint = `endpoints:
+  - name: website
+    url: http://127.0.0.1:8080/health
+    conditions:
+      - "[STATUS] == 200"
+`
+	const withDefaultAlert = `alerting:
+  slack:
+    webhook-url: http://127.0.0.1:8080/webhook
+    default-alert:
+      enabled: true
+`
+	for _, scenario := range []struct {
+		name, config, wantError string
+	}{
+		{"endpoint", validEndpoint + "  - null\n", "endpoints[1] must not be null"},
+		{"external-endpoint", validEndpoint + "external-endpoints:\n  - null\n", "external-endpoints[0] must not be null"},
+		{"suite", "suites:\n  - null\n", "suites[0] must not be null"},
+		{"suite-endpoint", "suites:\n  - name: workflow\n    endpoints:\n      - null\n", "suites[0].endpoints[0] must not be null"},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
+			for _, prefix := range []string{"", withDefaultAlert} {
+				cfg, err := parseAndValidateConfigBytes([]byte(prefix + scenario.config))
+				if cfg != nil || err == nil || err.Error() != scenario.wantError {
+					t.Fatalf("expected nil config and %q, got config=%v, err=%v", scenario.wantError, cfg, err)
+				}
+			}
+		})
+	}
+}
+
 func TestParseAndValidateBadConfigBytes(t *testing.T) {
 	_, err := parseAndValidateConfigBytes([]byte(`
 badconfig:
