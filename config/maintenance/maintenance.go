@@ -105,34 +105,20 @@ func (c *Config) IsUnderMaintenance() bool {
 	if c.timezoneLocation != nil {
 		now = now.In(c.timezoneLocation)
 	}
-	adjustedDate := now.Day()
-	timeSinceMidnight := time.Duration(now.Hour())*time.Hour + time.Duration(now.Minute())*time.Minute
-	if timeSinceMidnight < c.durationToStartFromMidnight {
-		// if time in maintenance window is later than now, treat it as yesterday
-		adjustedDate--
+	// Check local start dates going backwards until even a window starting on
+	// that date would have expired. A 24-hour window spanning a short day
+	// can still be active after today's start time, or even two midnights.
+	hour := int(c.durationToStartFromMidnight / time.Hour)
+	minute := int(c.durationToStartFromMidnight / time.Minute % 60)
+	for day := now.Day(); ; day-- {
+		start := time.Date(now.Year(), now.Month(), day, hour, minute, 0, 0, now.Location())
+		if !now.Before(start.Add(c.Duration)) {
+			return false
+		}
+		if now.After(start) && (len(c.Every) == 0 || slices.Contains(c.Every, start.Weekday().String())) {
+			return true
+		}
 	}
-	// Set to midnight prior to adding duration
-	dayWhereMaintenancePeriodWouldStart := time.Date(now.Year(), now.Month(), adjustedDate, 0, 0, 0, 0, now.Location())
-	hasMaintenanceEveryDay := len(c.Every) == 0
-	hasMaintenancePeriodScheduledToStartOnThatWeekday := slices.Contains(c.Every, dayWhereMaintenancePeriodWouldStart.Weekday().String())
-	if !hasMaintenanceEveryDay && !hasMaintenancePeriodScheduledToStartOnThatWeekday {
-		// The day when the maintenance period would start is not scheduled
-		// to have any maintenance, so we can just return false.
-		return false
-	}
-	// Build the start from wall-clock fields rather than adding elapsed time to
-	// midnight, so the window opens at the configured local time even on days
-	// where clocks spring forward or fall back.
-	startOfMaintenancePeriod := time.Date(
-		dayWhereMaintenancePeriodWouldStart.Year(),
-		dayWhereMaintenancePeriodWouldStart.Month(),
-		dayWhereMaintenancePeriodWouldStart.Day(),
-		int(c.durationToStartFromMidnight.Hours()),
-		int(c.durationToStartFromMidnight.Minutes())%60,
-		0, 0, now.Location(),
-	)
-	endOfMaintenancePeriod := startOfMaintenancePeriod.Add(c.Duration)
-	return now.After(startOfMaintenancePeriod) && now.Before(endOfMaintenancePeriod)
 }
 
 func hhmmToDuration(s string) (time.Duration, error) {

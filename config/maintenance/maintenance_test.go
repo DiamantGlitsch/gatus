@@ -418,3 +418,41 @@ func TestConfig_IsUnderMaintenanceOnClockChangeDay(t *testing.T) {
 		})
 	}
 }
+
+// A window lasts the configured elapsed duration even when another local
+// occurrence of its start time passes on a day not listed in Every.
+func TestConfig_IsUnderMaintenanceAcrossShortDay(t *testing.T) {
+	for _, tc := range []struct {
+		name, timezone, start, day, at string
+		length                         time.Duration
+		want                           bool
+	}{
+		{"before-start", "America/New_York", "18:00", "Saturday", "2027-03-13 17:59", 24 * time.Hour, false},
+		{"same-day", "America/New_York", "18:00", "Saturday", "2027-03-13 18:01", 24 * time.Hour, true},
+		{"sunday-before-start-hour", "America/New_York", "18:00", "Saturday", "2027-03-14 17:59", 24 * time.Hour, true},
+		{"sunday-after-start-hour", "America/New_York", "18:00", "Saturday", "2027-03-14 18:30", 24 * time.Hour, true},
+		{"end-exclusive", "America/New_York", "18:00", "Saturday", "2027-03-14 19:00", 24 * time.Hour, false},
+		{"ordinary-day", "America/New_York", "18:00", "Saturday", "2027-03-07 18:30", 24 * time.Hour, false},
+		{"shorter-window", "America/New_York", "18:00", "Saturday", "2027-03-14 18:30", 23 * time.Hour, false},
+		{"over-two-midnights", "America/New_York", "23:45", "Saturday", "2027-03-15 00:30", 24 * time.Hour, true},
+		{"after-two-midnights", "America/New_York", "23:45", "Saturday", "2027-03-15 00:45", 24 * time.Hour, false},
+		{"half-hour-change", "Australia/Lord_Howe", "18:00", "Saturday", "2027-10-03 18:15", 24 * time.Hour, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				cfg := Config{Start: tc.start, Duration: tc.length, Timezone: tc.timezone, Every: []string{tc.day}}
+				if err := cfg.ValidateAndSetDefaults(); err != nil {
+					t.Fatal(err)
+				}
+				at, err := time.ParseInLocation("2006-01-02 15:04", tc.at, cfg.timezoneLocation)
+				if err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(time.Until(at))
+				if got := cfg.IsUnderMaintenance(); got != tc.want {
+					t.Errorf("IsUnderMaintenance() = %v at %s, want %v", got, at, tc.want)
+				}
+			})
+		})
+	}
+}
