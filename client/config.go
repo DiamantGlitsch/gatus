@@ -24,11 +24,12 @@ const (
 )
 
 var (
-	ErrInvalidDNSResolver        = errors.New("invalid DNS resolver specified. Required format is {proto}://{ip}:{port}")
-	ErrInvalidDNSResolverPort    = errors.New("invalid DNS resolver port")
-	ErrInvalidClientOAuth2Config = errors.New("invalid oauth2 configuration: must define all fields for client credentials flow (token-url, client-id, client-secret, scopes)")
-	ErrInvalidClientIAPConfig    = errors.New("invalid Identity-Aware-Proxy configuration: must define all fields for Google Identity-Aware-Proxy programmatic authentication (audience)")
-	ErrInvalidClientTLSConfig    = errors.New("invalid TLS configuration: certificate-file and private-key-file must be specified")
+	ErrInvalidDNSResolver             = errors.New("invalid DNS resolver specified. Required format is {proto}://{ip}:{port}")
+	ErrInvalidDNSResolverPort         = errors.New("invalid DNS resolver port")
+	ErrInvalidClientOAuth2Config      = errors.New("invalid oauth2 configuration: must define all fields for client credentials flow (token-url, client-id, client-secret, scopes)")
+	ErrInvalidClientOAuth2EarlyExpiry = errors.New("invalid oauth2 configuration: early-expiry must not be negative")
+	ErrInvalidClientIAPConfig         = errors.New("invalid Identity-Aware-Proxy configuration: must define all fields for Google Identity-Aware-Proxy programmatic authentication (audience)")
+	ErrInvalidClientTLSConfig         = errors.New("invalid TLS configuration: certificate-file and private-key-file must be specified")
 
 	defaultConfig = Config{
 		Insecure:       false,
@@ -103,6 +104,8 @@ type OAuth2Config struct {
 	ClientID     string   `yaml:"client-id"`
 	ClientSecret string   `yaml:"client-secret"`
 	Scopes       []string `yaml:"scopes"` // e.g. ["openid"]
+	// EarlyExpiry overrides the token source's default refresh buffer. Zero uses the library default.
+	EarlyExpiry time.Duration `yaml:"early-expiry,omitempty"`
 }
 
 // IAPConfig is the configuration for the Google Cloud Identity-Aware-Proxy
@@ -132,8 +135,13 @@ func (c *Config) ValidateAndSetDefaults() error {
 			return err
 		}
 	}
-	if c.HasOAuth2Config() && !c.OAuth2Config.isValid() {
-		return ErrInvalidClientOAuth2Config
+	if c.HasOAuth2Config() {
+		if !c.OAuth2Config.isValid() {
+			return ErrInvalidClientOAuth2Config
+		}
+		if c.OAuth2Config.EarlyExpiry < 0 {
+			return ErrInvalidClientOAuth2EarlyExpiry
+		}
 	}
 	if c.HasIAPConfig() && !c.IAPConfig.isValid() {
 		return ErrInvalidClientIAPConfig
@@ -344,7 +352,11 @@ func configureOAuth2(httpClient *http.Client, c OAuth2Config) *http.Client {
 		TokenURL:     c.TokenURL,
 	}
 	ctx := context.WithValue(context.Background(), oauth2.HTTPClient, httpClient)
-	client := oauth2cfg.Client(ctx)
+	source := oauth2cfg.TokenSource(ctx)
+	if c.EarlyExpiry > 0 {
+		source = oauth2.ReuseTokenSourceWithExpiry(nil, source, c.EarlyExpiry)
+	}
+	client := oauth2.NewClient(ctx, source)
 	client.Timeout = httpClient.Timeout
 	return client
 }

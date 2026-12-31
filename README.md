@@ -654,6 +654,7 @@ the client used to send the request.
 | `client.oauth2.client-id`              | The client id which should be used for the `Client credentials flow`          | required `""`   |
 | `client.oauth2.client-secret`          | The client secret which should be used for the `Client credentials flow`      | required `""`   |
 | `client.oauth2.scopes[]`               | A list of `scopes` which should be used for the `Client credentials flow`.    | required `[""]` |
+| `client.oauth2.early-expiry`          | Refresh the token on the next check when this close to its expiration.        | `0`             |
 | `client.proxy-url`                     | The URL of the proxy to use for the client                                    | `""`            |
 | `client.identity-aware-proxy`          | Google Identity-Aware-Proxy client configuration.                             | `{}`            |
 | `client.identity-aware-proxy.audience` | The Identity-Aware-Proxy audience. (client-id of the IAP oauth2 credential)   | required `""`   |
@@ -721,6 +722,11 @@ endpoints:
     conditions:
       - "[STATUS] == 200"
 ```
+
+If a protected resource rejects tokens earlier than their reported expiration, you can increase the token refresh buffer
+with `client.oauth2.early-expiry` (for example, `30s`). An unset or zero value retains the OAuth2 library's normal 10-second buffer.
+The token is refreshed when a check requests it, not in the background. A buffer at least as large as the token lifetime
+causes a token request on every check.
 
 This example shows how you can use the `client.identity-aware-proxy` configuration to query a backend API with `Bearer token` using Google Identity-Aware-Proxy:
 
