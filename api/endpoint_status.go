@@ -15,39 +15,52 @@ import (
 	"github.com/TwiN/gatus/v5/storage/store/common/paging"
 	"github.com/TwiN/logr"
 	"github.com/gofiber/fiber/v2"
+	"golang.org/x/sync/singleflight"
 )
 
 // EndpointStatuses handles requests to retrieve all EndpointStatus
 // Due to how intensive this operation can be on the storage, this function leverages a cache.
 func EndpointStatuses(cfg *config.Config) fiber.Handler {
+	var loads singleflight.Group
 	return func(c *fiber.Ctx) error {
 		page, pageSize := extractPageAndPageSizeFromRequest(c, cfg.Storage.MaximumNumberOfResults)
-		value, exists := cache.Get(fmt.Sprintf("endpoint-status-%d-%d", page, pageSize))
-		var data []byte
+		cacheKey := fmt.Sprintf("endpoint-status-%d-%d", page, pageSize)
+		value, exists := cache.Get(cacheKey)
 		if !exists {
-			endpointStatuses, err := store.Get().GetAllEndpointStatuses(paging.NewEndpointStatusParams().WithResults(page, pageSize))
+			// Simultaneous cache misses for the same page should share one storage read
+			// and JSON response. In particular, SQLite serializes reads on one connection.
+			var err error
+			value, err, _ = loads.Do(cacheKey, func() (interface{}, error) {
+				// A previous load may have filled the cache while this request was waiting.
+				if value, exists := cache.Get(cacheKey); exists {
+					return value, nil
+				}
+				endpointStatuses, err := store.Get().GetAllEndpointStatuses(paging.NewEndpointStatusParams().WithResults(page, pageSize))
+				if err != nil {
+					logr.Errorf("[api.EndpointStatuses] Failed to retrieve endpoint statuses: %s", err.Error())
+					return nil, err
+				}
+				// ALPHA: Retrieve endpoint statuses from remote instances
+				if endpointStatusesFromRemote, err := getEndpointStatusesFromRemoteInstances(cfg.Remote); err != nil {
+					logr.Errorf("[handler.EndpointStatuses] Silently failed to retrieve endpoint statuses from remote: %s", err.Error())
+				} else if endpointStatusesFromRemote != nil {
+					endpointStatuses = append(endpointStatuses, endpointStatusesFromRemote...)
+				}
+				// Marshal endpoint statuses to JSON
+				data, err := json.Marshal(endpointStatuses)
+				if err != nil {
+					logr.Errorf("[api.EndpointStatuses] Unable to marshal object to JSON: %s", err.Error())
+					return nil, errors.New("unable to marshal object to JSON")
+				}
+				cache.SetWithTTL(cacheKey, data, cacheTTL)
+				return data, nil
+			})
 			if err != nil {
-				logr.Errorf("[api.EndpointStatuses] Failed to retrieve endpoint statuses: %s", err.Error())
 				return c.Status(500).SendString(err.Error())
 			}
-			// ALPHA: Retrieve endpoint statuses from remote instances
-			if endpointStatusesFromRemote, err := getEndpointStatusesFromRemoteInstances(cfg.Remote); err != nil {
-				logr.Errorf("[handler.EndpointStatuses] Silently failed to retrieve endpoint statuses from remote: %s", err.Error())
-			} else if endpointStatusesFromRemote != nil {
-				endpointStatuses = append(endpointStatuses, endpointStatusesFromRemote...)
-			}
-			// Marshal endpoint statuses to JSON
-			data, err = json.Marshal(endpointStatuses)
-			if err != nil {
-				logr.Errorf("[api.EndpointStatuses] Unable to marshal object to JSON: %s", err.Error())
-				return c.Status(500).SendString("unable to marshal object to JSON")
-			}
-			cache.SetWithTTL(fmt.Sprintf("endpoint-status-%d-%d", page, pageSize), data, cacheTTL)
-		} else {
-			data = value.([]byte)
 		}
 		c.Set("Content-Type", "application/json")
-		return c.Status(200).Send(data)
+		return c.Status(200).Send(value.([]byte))
 	}
 }
 
