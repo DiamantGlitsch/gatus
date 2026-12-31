@@ -793,14 +793,30 @@ func TestParseAndValidateConfigBytesRejectsNullMonitorEntries(t *testing.T) {
 		{"external-endpoint", validEndpoint + "external-endpoints:\n  - null\n", "external-endpoints[0] must not be null"},
 		{"suite", "suites:\n  - null\n", "suites[0] must not be null"},
 		{"suite-endpoint", "suites:\n  - name: workflow\n    endpoints:\n      - null\n", "suites[0].endpoints[0] must not be null"},
+		{"endpoint-alert", validEndpoint + "    alerts: [{type: slack}, null]\n", "endpoints[0].alerts[1] must not be null"},
+		{"external-endpoint-alert", validEndpoint + "external-endpoints:\n  - name: external\n    token: local-token\n    alerts: [null]\n", "external-endpoints[0].alerts[0] must not be null"},
+		{"suite-endpoint-alert", `suites:
+  - name: workflow
+    endpoints:
+      - name: website
+        url: http://127.0.0.1:8080/health
+        conditions:
+          - "[STATUS] == 200"
+        alerts: [null]
+`, "suites[0].endpoints[0].alerts[0] must not be null"},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			t.Parallel()
-			for _, prefix := range []string{"", withDefaultAlert} {
-				cfg, err := parseAndValidateConfigBytes([]byte(prefix + scenario.config))
-				if cfg != nil || err == nil || err.Error() != scenario.wantError {
-					t.Fatalf("expected nil config and %q, got config=%v, err=%v", scenario.wantError, cfg, err)
-				}
+			for _, defaults := range []struct{ name, prefix string }{
+				{"without-default-alert", ""},
+				{"with-default-alert", withDefaultAlert},
+			} {
+				t.Run(defaults.name, func(t *testing.T) {
+					cfg, err := parseAndValidateConfigBytes([]byte(defaults.prefix + scenario.config))
+					if cfg != nil || err == nil || err.Error() != scenario.wantError {
+						t.Fatalf("expected nil config and %q, got config=%v, err=%v", scenario.wantError, cfg, err)
+					}
+				})
 			}
 		})
 	}

@@ -359,10 +359,20 @@ func validateMonitorEntries(config *Config) error {
 		if ep == nil {
 			return fmt.Errorf("endpoints[%d] must not be null", i)
 		}
+		for j, a := range ep.Alerts {
+			if a == nil {
+				return fmt.Errorf("endpoints[%d].alerts[%d] must not be null", i, j)
+			}
+		}
 	}
 	for i, ee := range config.ExternalEndpoints {
 		if ee == nil {
 			return fmt.Errorf("external-endpoints[%d] must not be null", i)
+		}
+		for j, a := range ee.Alerts {
+			if a == nil {
+				return fmt.Errorf("external-endpoints[%d].alerts[%d] must not be null", i, j)
+			}
 		}
 	}
 	for i, s := range config.Suites {
@@ -372,6 +382,11 @@ func validateMonitorEntries(config *Config) error {
 		for j, ep := range s.Endpoints {
 			if ep == nil {
 				return fmt.Errorf("suites[%d].endpoints[%d] must not be null", i, j)
+			}
+			for k, a := range ep.Alerts {
+				if a == nil {
+					return fmt.Errorf("suites[%d].endpoints[%d].alerts[%d] must not be null", i, j, k)
+				}
 			}
 		}
 	}
