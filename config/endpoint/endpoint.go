@@ -74,6 +74,9 @@ var (
 	// ErrInvalidConditionFormat is the error with which Gatus will panic if a condition has an invalid format
 	ErrInvalidConditionFormat = errors.New("invalid condition format: does not match '<VALUE> <COMPARATOR> <VALUE>'")
 
+	// ErrInvalidEndpointInterval is returned when the endpoint interval is negative.
+	ErrInvalidEndpointInterval = errors.New("endpoint interval must not be negative")
+
 	// ErrInvalidEndpointIntervalForDomainExpirationPlaceholder is the error with which Gatus will panic if an endpoint
 	// has both an interval smaller than 5 minutes and a condition with DomainExpirationPlaceholder.
 	// This is because the free whois service we are using should not be abused, especially considering the fact that
@@ -218,6 +221,8 @@ func (e *Endpoint) ValidateAndSetDefaults() error {
 	}
 	if e.Interval == 0 {
 		e.Interval = 1 * time.Minute
+	} else if e.Interval < 0 {
+		return ErrInvalidEndpointInterval
 	}
 	if len(e.Method) == 0 {
 		e.Method = http.MethodGet

@@ -22,6 +22,9 @@ var (
 	// ErrSuiteWithDuplicateEndpointNames is the error returned when a suite has duplicate endpoint names
 	ErrSuiteWithDuplicateEndpointNames = errors.New("suite cannot have duplicate endpoint names")
 
+	// ErrSuiteWithInvalidInterval is returned when the suite interval is negative.
+	ErrSuiteWithInvalidInterval = errors.New("suite interval must not be negative")
+
 	// ErrSuiteWithInvalidTimeout is the error returned when a suite has an invalid timeout
 	ErrSuiteWithInvalidTimeout = errors.New("suite timeout must be positive")
 
@@ -96,6 +99,8 @@ func (s *Suite) ValidateAndSetDefaults() error {
 	// Set default interval
 	if s.Interval == 0 {
 		s.Interval = DefaultInterval
+	} else if s.Interval < 0 {
+		return ErrSuiteWithInvalidInterval
 	}
 	// Set default timeout
 	if s.Timeout == 0 {

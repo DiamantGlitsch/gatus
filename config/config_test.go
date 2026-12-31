@@ -388,6 +388,33 @@ func TestConfig_HasLoadedConfigurationBeenModified(t *testing.T) {
 	})
 }
 
+func TestParseAndValidateConfigBytesWithNegativeMonitoringInterval(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		config  string
+		wantErr error
+	}{
+		{"endpoint", `endpoints:
+  - name: service
+    url: http://localhost
+    interval: -1s
+    conditions: ["[STATUS] == 200"]`, endpoint.ErrInvalidEndpointInterval},
+		{"suite", `suites:
+  - name: flow
+    interval: -1s
+    endpoints:
+      - name: service
+        url: http://localhost
+        conditions: ["[STATUS] == 200"]`, suite.ErrSuiteWithInvalidInterval},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := parseAndValidateConfigBytes([]byte(tc.config)); !errors.Is(err, tc.wantErr) {
+				t.Errorf("expected %v, got %v", tc.wantErr, err)
+			}
+		})
+	}
+}
+
 func TestParseAndValidateConfigBytes(t *testing.T) {
 	file := t.TempDir() + "/test.db"
 	config, err := parseAndValidateConfigBytes([]byte(fmt.Sprintf(`
