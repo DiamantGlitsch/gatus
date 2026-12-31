@@ -1936,7 +1936,8 @@ alerting:
 It is highly recommended to set `endpoints[].alerts[].send-on-resolved` to `true` for alerts
 of type `pagerduty`, because unlike other alerts, the operation resulting from setting said
 parameter to `true` will not create another incident but mark the incident as resolved on
-PagerDuty instead.
+PagerDuty instead. When reminders are enabled, Gatus reuses the known deduplication key
+for the active incident so it can resolve that same incident when the endpoint recovers.
 
 Behavior:
 - By default, `alerting.pagerduty.integration-key` is used as the integration key

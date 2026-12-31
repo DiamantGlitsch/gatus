@@ -2,7 +2,10 @@ package pagerduty
 
 import (
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/TwiN/gatus/v5/alerting/alert"
@@ -126,6 +129,109 @@ func TestAlertProvider_Send(t *testing.T) {
 	}
 }
 
+func TestAlertProvider_SendReminderKeepsIncidentKey(t *testing.T) {
+	defer client.InjectHTTPClient(nil)
+	provider := AlertProvider{DefaultConfig: Config{IntegrationKey: "00000000000000000000000000000000"}}
+	sendOnResolved := true
+	a := alert.Alert{SendOnResolved: &sendOnResolved}
+	ep := &endpoint.Endpoint{Name: "test-endpoint"}
+	openAlerts := map[string]bool{}
+	generatedKeys := 0
+	client.InjectHTTPClient(&http.Client{Transport: test.MockRoundTripper(func(r *http.Request) *http.Response {
+		var body Body
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		key := body.DedupKey
+		switch body.EventAction {
+		case "trigger":
+			// Simulate the Events API: each trigger without a key creates a new alert.
+			if key == "" {
+				generatedKeys++
+				key = fmt.Sprintf("incident-%d", generatedKeys)
+			}
+			openAlerts[key] = true
+		case "resolve":
+			if !openAlerts[key] {
+				t.Errorf("unexpected resolve key %q", key)
+			}
+			delete(openAlerts, key)
+		default:
+			t.Fatalf("unexpected event action %q", body.EventAction)
+		}
+		return &http.Response{StatusCode: http.StatusAccepted, Body: io.NopCloser(strings.NewReader(fmt.Sprintf(`{"status":"success","dedup_key":%q}`, key)))}
+	})})
+
+	for cycle := 0; cycle < 2; cycle++ {
+		if err := provider.Send(ep, &a, &endpoint.Result{}, false); err != nil {
+			t.Fatal(err)
+		}
+		initialKey := a.ResolveKey
+		a.Triggered = true // The watchdog marks the alert triggered after successful Send.
+		for i := 0; i < 2; i++ {
+			if err := provider.Send(ep, &a, &endpoint.Result{}, false); err != nil {
+				t.Fatal(err)
+			}
+			if a.ResolveKey != initialKey {
+				t.Errorf("reminder replaced original deduplication key %q with %q", initialKey, a.ResolveKey)
+			}
+		}
+		a.Triggered = false // The watchdog clears Triggered before sending recovery.
+		if err := provider.Send(ep, &a, &endpoint.Result{Success: true}, true); err != nil {
+			t.Fatal(err)
+		}
+		if len(openAlerts) > 0 {
+			t.Errorf("recovery left %d alert(s) open", len(openAlerts))
+		}
+		if a.ResolveKey != "" {
+			t.Errorf("recovery did not clear deduplication key %q", a.ResolveKey)
+		}
+	}
+	if generatedKeys != 2 {
+		t.Errorf("expected one new alert per incident cycle, got %d", generatedKeys)
+	}
+}
+
+func TestAlertProvider_SendHandlesMissingDedupKey(t *testing.T) {
+	defer client.InjectHTTPClient(nil)
+	provider := AlertProvider{DefaultConfig: Config{IntegrationKey: "00000000000000000000000000000000"}}
+	ep := &endpoint.Endpoint{Name: "test-endpoint"}
+	sendOnResolved := true
+	for _, tc := range []struct {
+		name            string
+		triggered       bool
+		response        string
+		expectedRequest string
+		expectedKey     string
+	}{
+		{"reminder response omits key", true, `{"status":"success"}`, "known-key", "known-key"},
+		{"reminder response cannot be decoded", true, `{`, "known-key", "known-key"},
+		{"new incident response omits key", false, `{"status":"success"}`, "", ""},
+		{"new incident response cannot be decoded", false, `{`, "", ""},
+		{"new incident response returns new key", false, `{"status":"success","dedup_key":"new-key"}`, "", "new-key"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client.InjectHTTPClient(&http.Client{Transport: test.MockRoundTripper(func(r *http.Request) *http.Response {
+				var body Body
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Fatal(err)
+				}
+				if body.DedupKey != tc.expectedRequest {
+					t.Errorf("expected request deduplication key %q, got %q", tc.expectedRequest, body.DedupKey)
+				}
+				return &http.Response{StatusCode: http.StatusAccepted, Body: io.NopCloser(strings.NewReader(tc.response))}
+			})})
+			a := alert.Alert{SendOnResolved: &sendOnResolved, Triggered: tc.triggered, ResolveKey: "known-key"}
+			if err := provider.Send(ep, &a, &endpoint.Result{}, false); err != nil {
+				t.Fatal(err)
+			}
+			if a.ResolveKey != tc.expectedKey {
+				t.Errorf("expected retained deduplication key %q, got %q", tc.expectedKey, a.ResolveKey)
+			}
+		})
+	}
+}
+
 func TestAlertProvider_buildRequestBody(t *testing.T) {
 	description := "test"
 	scenarios := []struct {
@@ -141,6 +247,13 @@ func TestAlertProvider_buildRequestBody(t *testing.T) {
 			Alert:        alert.Alert{Description: &description},
 			Resolved:     false,
 			ExpectedBody: "{\"routing_key\":\"00000000000000000000000000000000\",\"dedup_key\":\"\",\"event_action\":\"trigger\",\"payload\":{\"summary\":\"TRIGGERED: endpoint-name - test\",\"source\":\"Gatus\",\"severity\":\"critical\"}}",
+		},
+		{
+			Name:         "reminder-without-send-on-resolved",
+			Provider:     AlertProvider{DefaultConfig: Config{IntegrationKey: "00000000000000000000000000000000"}},
+			Alert:        alert.Alert{Description: &description, Triggered: true, ResolveKey: "old-key"},
+			Resolved:     false,
+			ExpectedBody: `{"routing_key":"00000000000000000000000000000000","dedup_key":"","event_action":"trigger","payload":{"summary":"TRIGGERED: endpoint-name - test","source":"Gatus","severity":"critical"}}`,
 		},
 		{
 			Name:         "resolved",

@@ -101,12 +101,17 @@ func (provider *AlertProvider) Send(ep *endpoint.Endpoint, alert *alert.Alert, r
 			// The alert has been resolved and there's no error, so we can clear the alert's ResolveKey
 			alert.ResolveKey = ""
 		} else {
+			// A new incident must not inherit a stale resolve key from a failed recovery.
+			// For reminders, keep the known key if the response doesn't provide it again.
+			if !alert.Triggered {
+				alert.ResolveKey = ""
+			}
 			// We need to retrieve the resolve key from the response
 			var payload pagerDutyResponsePayload
 			if err = json.NewDecoder(response.Body).Decode(&payload); err != nil {
 				// Silently fail. We don't want to create tons of alerts just because we failed to parse the body.
 				logr.Errorf("[pagerduty.Send] Ran into error decoding pagerduty response: %s", err.Error())
-			} else {
+			} else if payload.DedupKey != "" {
 				alert.ResolveKey = payload.DedupKey
 			}
 		}
@@ -137,7 +142,10 @@ func (provider *AlertProvider) buildRequestBody(cfg *Config, ep *endpoint.Endpoi
 	} else {
 		message = fmt.Sprintf("TRIGGERED: %s - %s", ep.DisplayName(), alert.GetDescription())
 		eventAction = "trigger"
-		resolveKey = ""
+		// A reminder belongs to the existing incident, not a new one.
+		if alert.Triggered && alert.IsSendingOnResolved() {
+			resolveKey = alert.ResolveKey
+		}
 	}
 	body, _ := json.Marshal(Body{
 		RoutingKey:  cfg.IntegrationKey,
