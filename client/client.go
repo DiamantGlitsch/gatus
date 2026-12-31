@@ -394,7 +394,7 @@ func CheckSSHBanner(address string, cfg *Config) (bool, int, error) {
 }
 
 // ExecuteSSHCommand executes a command to an address using the SSH protocol.
-func ExecuteSSHCommand(sshClient *ssh.Client, body string, config *Config) (bool, int, []byte, error) {
+func ExecuteSSHCommand(sshClient *ssh.Client, body string, config *Config) (success bool, status int, output []byte, err error) {
 	type Body struct {
 		Command string `json:"command"`
 	}
@@ -403,6 +403,20 @@ func ExecuteSSHCommand(sshClient *ssh.Client, body string, config *Config) (bool
 	body = parseLocalAddressPlaceholder(body, sshClient.Conn.LocalAddr())
 	if err := json.Unmarshal([]byte(body), &b); err != nil {
 		return false, 0, nil, err
+	}
+	if config != nil && config.Timeout > 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), config.Timeout)
+		defer cancel()
+		// SSH session operations have no context parameter. Closing the dedicated
+		// connection on timeout unblocks NewSession, Start, Wait, and any I/O.
+		stop := context.AfterFunc(ctx, func() { _ = sshClient.Close() })
+		defer func() {
+			stop()
+			if ctx.Err() == context.DeadlineExceeded {
+				success, status, output = false, 0, nil
+				err = fmt.Errorf("SSH command timed out: %w", ctx.Err())
+			}
+		}()
 	}
 	sess, err := sshClient.NewSession()
 	if err != nil {
@@ -417,7 +431,7 @@ func ExecuteSSHCommand(sshClient *ssh.Client, body string, config *Config) (bool
 	}
 	defer sess.Close()
 	err = sess.Wait()
-	output := stdout.Bytes()
+	output = stdout.Bytes()
 	if err == nil {
 		return true, 0, output, nil
 	}

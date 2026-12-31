@@ -3357,6 +3357,9 @@ endpoints:
 > but `KbdInteractiveAuthentication yes` (e.g. PAM-based password prompts) are supported, just like with the OpenSSH CLI.
 > Every keyboard-interactive prompt is answered with the configured password, so multi-factor prompts (e.g. OTP) are not supported.
 
+After establishing an authenticated SSH connection, `client.timeout` limits the time spent opening
+the SSH session, starting the command, and waiting for it to finish.
+
 you can also use no authentication to monitor the endpoint by not specifying the username,
 password and private key fields.
 
