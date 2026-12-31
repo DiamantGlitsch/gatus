@@ -97,29 +97,51 @@ func parseLocalAddressPlaceholder(item string, localAddr net.Addr) string {
 
 // CanCreateNetworkConnection checks whether a connection can be established with a TCP or UDP endpoint
 func CanCreateNetworkConnection(netType string, address string, body string, config *Config) (bool, []byte) {
-	const (
-		MaximumMessageSize = 1024 // in bytes
-	)
+	return ProbeNetworkConnection(netType, address, body, false, config)
+}
+
+// ProbeNetworkConnection optionally reads a server-first greeting when no request body is set.
+func ProbeNetworkConnection(netType, address, body string, readBanner bool, config *Config) (bool, []byte) {
 	connection, err := net.DialTimeout(netType, address, config.Timeout)
 	if err != nil {
 		return false, nil
 	}
 	defer connection.Close()
-	if body != "" {
-		body = parseLocalAddressPlaceholder(body, connection.LocalAddr())
-		connection.SetDeadline(time.Now().Add(config.Timeout))
-		_, err = connection.Write([]byte(body))
-		if err != nil {
-			return false, nil
-		}
-		buf := make([]byte, MaximumMessageSize)
-		n, err := connection.Read(buf)
-		if err != nil {
-			return false, nil
-		}
-		return true, buf[:n]
+	response, err := exchangeNetworkBody(connection, body, readBanner, config.Timeout)
+	return err == nil, response
+}
+
+// exchangeNetworkBody skips application I/O on connect-only checks and retains the
+// existing single-read response when a request is sent.
+func exchangeNetworkBody(conn net.Conn, body string, readBanner bool, timeout time.Duration) ([]byte, error) {
+	const maxResponseSize = 1024
+	if body == "" && !readBanner {
+		return nil, nil
 	}
-	return true, nil
+	if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
+		return nil, err
+	}
+	if body == "" {
+		// A greeting can span multiple packets. Read at most the first line and
+		// never wait for the service to close a long-lived connection.
+		line, err := bufio.NewReaderSize(conn, maxResponseSize).ReadSlice('\n')
+		if err == bufio.ErrBufferFull || (err == io.EOF && len(line) > 0) {
+			err = nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		return line, nil
+	}
+	if _, err := conn.Write([]byte(parseLocalAddressPlaceholder(body, conn.LocalAddr()))); err != nil {
+		return nil, err
+	}
+	buf := make([]byte, maxResponseSize)
+	n, err := conn.Read(buf)
+	if err != nil {
+		return nil, err
+	}
+	return buf[:n], nil
 }
 
 // CanCreateSCTPConnection checks whether a connection can be established with a SCTP endpoint
@@ -267,9 +289,11 @@ func performIMAPStartTLS(connection net.Conn, reader *bufio.Reader, tlsConfig *t
 
 // CanPerformTLS checks whether a connection can be established to an address using the TLS protocol
 func CanPerformTLS(address string, body string, config *Config) (connected bool, response []byte, certificate *x509.Certificate, err error) {
-	const (
-		MaximumMessageSize = 1024 // in bytes
-	)
+	return ProbeTLS(address, body, false, config)
+}
+
+// ProbeTLS performs the TLS check and optionally reads a server-first greeting when no request body is set.
+func ProbeTLS(address, body string, readBanner bool, config *Config) (connected bool, response []byte, certificate *x509.Certificate, err error) {
 	connection, err := tls.DialWithDialer(&net.Dialer{Timeout: config.Timeout}, "tcp", address, &tls.Config{
 		InsecureSkipVerify: config.Insecure,
 	})
@@ -288,21 +312,7 @@ func CanPerformTLS(address string, body string, config *Config) (connected bool,
 		certificate = verifiedChains[0][0]
 	}
 	connected = true
-	if body != "" {
-		body = parseLocalAddressPlaceholder(body, connection.LocalAddr())
-		connection.SetDeadline(time.Now().Add(config.Timeout))
-		_, err = connection.Write([]byte(body))
-		if err != nil {
-			return
-		}
-		buf := make([]byte, MaximumMessageSize)
-		var n int
-		n, err = connection.Read(buf)
-		if err != nil {
-			return
-		}
-		response = buf[:n]
-	}
+	response, err = exchangeNetworkBody(connection, body, readBanner, config.Timeout)
 	return
 }
 

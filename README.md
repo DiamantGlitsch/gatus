@@ -3173,7 +3173,10 @@ endpoints:
     conditions:
       - "[CONNECTED] == true"
 ```
-If `endpoints[].body` is set then it is sent and the first 1024 bytes of the response will be in `[BODY]`.
+If `endpoints[].body` is set, Gatus sends it and reads up to 1024 bytes of the response into `[BODY]`.
+To check a server-first greeting, omit `body` and reference `[BODY]` in a condition or suite `store` mapping.
+Gatus then sends no application data and reads the first line (up to 1024 bytes), bounded by the client timeout.
+Connect-only checks do not wait for a greeting.
 
 Placeholder `[STATUS]` as well as the fields `endpoints[].headers`,
 `endpoints[].method` and `endpoints[].graphql` are not supported for TCP endpoints.
@@ -3413,7 +3416,22 @@ endpoints:
       - "[CERTIFICATE_EXPIRATION] > 48h"
 ```
 
-If `endpoints[].body` is set then it is sent and the first 1024 bytes of the response will be in `[BODY]`.
+If `endpoints[].body` is set, Gatus sends it and reads up to 1024 bytes of the response into `[BODY]`.
+To check a server-first greeting, omit `body` and reference `[BODY]` in a condition or suite `store` mapping.
+Gatus then sends no application data and reads the first line (up to 1024 bytes), bounded by the client timeout.
+Connect-only checks do not wait for a greeting.
+
+For example, to check both an IMAP greeting and the certificate on its TLS port:
+
+```yaml
+endpoints:
+  - name: imaps
+    url: "tls://mail.example.org:993"
+    conditions:
+      - "[BODY] == pat(*IMAP4rev1*)"
+      - "[CERTIFICATE_EXPIRATION] > 72h"
+```
+
 
 Placeholder `[STATUS]` as well as the fields `endpoints[].headers`,
 `endpoints[].method` and `endpoints[].graphql` are not supported for TLS endpoints.
