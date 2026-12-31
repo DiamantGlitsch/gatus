@@ -109,7 +109,7 @@
         <!-- Regular view -->
         <div v-else>
           <!-- Suites Section -->
-          <div v-if="filteredSuites.length > 0" class="mb-6">
+          <div v-if="paginatedSuites.length > 0" class="mb-6">
             <h2 class="text-lg font-semibold text-foreground mb-3">Suites</h2>
             <div class="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
               <SuiteCard
@@ -123,7 +123,7 @@
           </div>
           
           <!-- Endpoints Section -->
-          <div v-if="filteredEndpoints.length > 0">
+          <div v-if="paginatedEndpoints.length > 0">
             <h2 v-if="filteredSuites.length > 0" class="text-lg font-semibold text-foreground mb-3">Endpoints</h2>
             <div class="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
               <EndpointCard
@@ -214,7 +214,7 @@ const emit = defineEmits(['showTooltip'])
 const endpointStatuses = ref([])
 const suiteStatuses = ref([])
 const loading = ref(false)
-const currentPage = ref(1)
+const requestedPage = ref(1)
 const itemsPerPage = 96
 const searchQuery = ref('')
 const showOnlyFailing = ref(false)
@@ -316,6 +316,9 @@ const totalPages = computed(() => {
   return Math.ceil((filteredEndpoints.value.length + filteredSuites.value.length) / itemsPerPage)
 })
 
+// Keep the displayed page in bounds when filters or refreshed data change the card count.
+const currentPage = computed(() => Math.min(requestedPage.value, Math.max(1, totalPages.value)))
+
 const groupedEndpoints = computed(() => {
   if (!groupByGroup.value) {
     return null
@@ -391,9 +394,9 @@ const paginatedEndpoints = computed(() => {
     return groupedEndpoints.value
   }
   
-  const start = (currentPage.value - 1) * itemsPerPage
-  const end = start + itemsPerPage
-  return filteredEndpoints.value.slice(start, end)
+  // Suites are rendered first. Use the same page window for both sections.
+  const start = (currentPage.value - 1) * itemsPerPage - filteredSuites.value.length
+  return filteredEndpoints.value.slice(Math.max(0, start), Math.max(0, start + itemsPerPage))
 })
 
 const paginatedSuites = computed(() => {
@@ -473,11 +476,11 @@ const refreshData = () => {
 
 const handleSearch = (query) => {
   searchQuery.value = query
-  currentPage.value = 1
+  requestedPage.value = 1
 }
 
 const goToPage = (page) => {
-  currentPage.value = page
+  requestedPage.value = page
   window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
